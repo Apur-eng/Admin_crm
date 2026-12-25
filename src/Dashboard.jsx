@@ -75,7 +75,7 @@ export function Dashboard() {
     <>
       <Head
         title="Operations Overview"
-        subtitle={`${db.settings?.companyName || "Relay CRM"} · Real-time company-wide lead & telecaller metrics`}
+        subtitle={`${db.settings?.companyName || "Relay CRM"} · Company-wide lead & telecaller metrics`}
       >
         <a className="btn" href={url("assignment")}>
           <UserPlus size={15} />
@@ -319,6 +319,13 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody>
+              {!teamPerf.length && (
+                <tr>
+                  <td colSpan={9}>
+                    <Empty>No telecallers yet.</Empty>
+                  </td>
+                </tr>
+              )}
               {teamPerf.map((p) => (
                 <tr key={p.id}>
                   <td>
@@ -441,6 +448,13 @@ export function Dashboard() {
                   </tr>
                 </thead>
                 <tbody>
+                  {!recentImports.length && (
+                    <tr>
+                      <td colSpan={3}>
+                        <Empty>No imports yet.</Empty>
+                      </td>
+                    </tr>
+                  )}
                   {recentImports.map((imp) => (
                     <tr key={imp.id || imp.file + imp.time}>
                       <td>

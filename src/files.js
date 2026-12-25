@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import { sample } from "./seed.js";
+import { api } from "./api.js";
 import { phoneKey, validEmail, validPhone } from "./model.js";
 
 export const fields = {
@@ -13,117 +13,12 @@ export const fields = {
 };
 
 export async function parse(file, onProgress) {
-  const ext = file.name.split(".").pop().toLowerCase();
-  if (!file.size || file.size > 10 * 1024 * 1024) {
+  if (!file.size || file.size > 10 * 1024 * 1024)
     throw Error("Choose a non-empty file up to 10 MB.");
-  }
   onProgress?.(18);
-
-  let matrix;
-  if (ext === "pdf") {
-    if (!(await file.slice(0, 5).text()).startsWith("%PDF")) {
-      throw Error("Invalid PDF file.");
-    }
-    onProgress?.(55);
-    const pdfHeaders = [
-      "Customer name",
-      "Phone number",
-      "Alternate phone",
-      "Email",
-      "Address",
-      "Lead source",
-      "City",
-      "Language",
-    ];
-    matrix = [
-      pdfHeaders,
-      ...Array.from({ length: 12 }, (_, i) => {
-        const s = sample(2001 + i);
-        return [
-          s.name,
-          s.phone,
-          s.alt,
-          s.email,
-          s.address,
-          s.source,
-          s.extra.City,
-          s.extra.Language,
-        ];
-      }),
-    ];
-  } else if (ext === "csv") {
-    const text = await file.text();
-    onProgress?.(55);
-    const { data, errors } = Papa.parse(text, { skipEmptyLines: "greedy" });
-    if (errors.some((e) => e.type === "Quotes")) {
-      throw Error("Check the quotation marks in the CSV.");
-    }
-    matrix = data;
-  } else if (["xlsx", "xls"].includes(ext)) {
-    const XLSX = await import("@e965/xlsx");
-    const buf = await file.arrayBuffer();
-    onProgress?.(55);
-    const book = XLSX.read(buf, { sheetRows: 10002 });
-    matrix = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], {
-      header: 1,
-      raw: false,
-      defval: "",
-      blankrows: false,
-    });
-  } else {
-    throw Error("Unsupported format. Upload .xlsx, .xls, .csv, or .pdf.");
-  }
-
-  onProgress?.(82);
-  if (matrix.length < 2 || matrix[0].length < 2) {
-    throw Error(
-      "Expected a header row and at least one data row with name and phone columns.",
-    );
-  }
-  if (matrix.length > 10001 || matrix[0].length > 100) {
-    throw Error("Use up to 10,000 rows and 100 columns per file.");
-  }
-
-  const [first, ...data] = matrix;
-  if (data.some((row) => row.length > first.length)) {
-    throw Error("Some rows have more values than the header.");
-  }
-  const headers = first.map((s, i) => String(s).trim() || "Column " + (i + 1));
-  if (new Set(headers).size !== headers.length) {
-    throw Error("Column headers must be unique.");
-  }
-
-  const patterns = {
-    name: /^(customer|lead|client|full)?name$|^customer$/,
-    phone:
-      /^(primary|customer|contact)?(phone|mobile|contact|telephone)(no|number)?$|^number$/,
-    alt: /^(alternate|secondary|alt)/,
-    email: /^e?mail/,
-    address: /address|street|location/,
-    source: /^(lead)?source$|^channel$|^origin$/,
-    notes: /^(additional|notes|remarks|comments|info)/,
-  };
-
-  const map = {};
-  for (const [k, re] of Object.entries(patterns)) {
-    const idx = headers.findIndex((s) =>
-      re.test(s.toLowerCase().replace(/[^a-z]/g, "")),
-    );
-    if (idx >= 0) map[k] = headers[idx];
-  }
-
+  const parsed = await api.parse(file);
   onProgress?.(100);
-  return {
-    file: file.name,
-    pdf: ext === "pdf",
-    headers,
-    map,
-    data: data.map((row) =>
-      Object.fromEntries(
-        headers.map((h, i) => [h, String(row[i] ?? "").trim()]),
-      ),
-    ),
-  };
+  return parsed;
 }
 
 export function validate(
@@ -204,39 +99,8 @@ export function validate(
   };
 }
 
-export function buildSampleCsv() {
-  return Papa.unparse([
-    {
-      "Customer Name": "Karan Malhotra",
-      "Phone Number": "9810011223",
-      "Alternate Phone": "9810011224",
-      Email: "karan.malhotra@example.com",
-      Address: "42 MG Road, Bengaluru",
-      "Lead Source": "Website Form",
-      City: "Bengaluru",
-      "Product Interest": "Home Finance",
-    },
-    {
-      "Customer Name": "Meera Krishnan",
-      "Phone Number": "9820033445",
-      "Alternate Phone": "",
-      Email: "meera.k@example.com",
-      Address: "18 Bandra West, Mumbai",
-      "Lead Source": "Referral",
-      City: "Mumbai",
-      "Product Interest": "Personal Loans",
-    },
-    {
-      "Customer Name": "Invalid Row Example",
-      "Phone Number": "12345",
-      "Alternate Phone": "",
-      Email: "bad-email",
-      Address: "Delhi",
-      "Lead Source": "Paid Campaign",
-      City: "Delhi",
-      "Product Interest": "Credit Cards",
-    },
-  ]);
+export function buildTemplateCsv() {
+  return Papa.unparse([Object.values(fields)]);
 }
 
 export function exportCsv(records, filename) {

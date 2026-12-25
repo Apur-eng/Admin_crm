@@ -1,3 +1,12 @@
+import {
+  updateLeadDetails,
+  submitUpdate,
+  assign,
+  unassignLeads,
+  bulkUpdateStatus,
+  scheduleFollowUp,
+  completeFollowUp,
+} from "./api";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -33,10 +42,7 @@ import {
   useCRM,
 } from "./ui";
 import {
-  assign,
   bucket,
-  bulkUpdateStatus,
-  completeFollowUp,
   day,
   distribute,
   fmt,
@@ -47,12 +53,8 @@ import {
   performanceRows,
   queryEvents,
   queryLeads,
-  scheduleFollowUp,
   shortDate,
   stamp,
-  submitUpdate,
-  unassignLeads,
-  updateLeadDetails,
 } from "./model";
 import { exportCsv, exportXlsx } from "./files";
 
@@ -894,7 +896,7 @@ export function Assignment() {
 }
 
 function UpdateCallModal({ l, close }) {
-  const { save, people, db } = useCRM();
+  const { save, db } = useCRM();
   const [status, set] = useState("");
   const [complete, mark] = useState(false);
   const open = next(l);
@@ -903,8 +905,7 @@ function UpdateCallModal({ l, close }) {
   return (
     <Modal title="Log call outcome & update" close={close}>
       <p className="muted" style={{ marginTop: 0 }}>
-        Submitting on behalf of assigned telecaller{" "}
-        <strong>{people[l.owner]?.name}</strong> (Demo simulator)
+        This call will be recorded under your administrator account.
       </p>
       <form
         className="stack"
@@ -982,7 +983,7 @@ function UpdateCallModal({ l, close }) {
           </label>
         )}
         {(!open || complete) &&
-          !["Converted", "Not interested", "Closed", "Invalid Number"].includes(
+          !["Converted", "Not Interested", "Closed", "Invalid Number"].includes(
             status,
           ) && (
             <label>
@@ -991,7 +992,7 @@ function UpdateCallModal({ l, close }) {
                 name="due"
                 type="datetime-local"
                 min={day(Date.now()) + "T00:00"}
-                required={status === "Follow-up required"}
+                required={status === "Follow-up Required"}
               />
             </label>
           )}

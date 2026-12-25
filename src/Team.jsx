@@ -1,7 +1,15 @@
-import React, { useMemo, useState } from "react";
+import {
+  assign,
+  createTelecaller,
+  updateTelecaller,
+  setTelecallerActive,
+  changePassword,
+} from "./api";
+import React, { useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Edit3,
+  RefreshCw,
   KeyRound,
   Power,
   UserPlus,
@@ -12,6 +20,7 @@ import {
   Badge,
   Customer,
   Empty,
+  ErrorBanner,
   Head,
   Info,
   KPI,
@@ -26,10 +35,8 @@ import {
 } from "./ui";
 import {
   ago,
-  assign,
   buildAnalytics,
   collectFollowUps,
-  createTelecaller,
   fmt,
   leadSourceLabel,
   next,
@@ -37,15 +44,193 @@ import {
   performanceRows,
   queryEvents,
   rate,
-  requestPasswordReset,
-  setTelecallerActive,
   shortDate,
   stamp,
-  updateTelecaller,
 } from "./model";
 
-function TelecallerFormModal({ initial, close }) {
+function PasswordField({ name, label }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="credentialField">
+      <label htmlFor={name}>{label} *</label>
+      <div className="actions">
+        <input
+          id={name}
+          name={name}
+          required
+          autoComplete="new-password"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-describedby="password-rules"
+          type={visible ? "text" : "password"}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible(!visible)}
+          aria-controls={name}
+          aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
+        >
+          {visible ? "Hide" : "Show"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function accountError(error) {
+  if (error.status === 409)
+    return "Email address or employee ID already in use. Check both and try again.";
+  if (error.status === 404)
+    return "Telecaller not found. Refresh the team list.";
+  if (error.status === 429)
+    return "Too many requests. Wait a moment before trying again.";
+  if (error.status === 422)
+    return "Check the employee details and password requirements.";
+  if (error instanceof TypeError)
+    return "Network connection lost. Check whether the change was saved before retrying.";
+  return "Unable to save changes. Check the account and try again.";
+}
+
+function AccountForm({
+  children,
+  close,
+  title,
+  action,
+  message,
+  change,
+  passwordLabel,
+}) {
   const { save } = useCRM();
+  const formRef = useRef(null);
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [generated, setGenerated] = useState(false);
+
+  function dismiss() {
+    if (pending.current) return;
+    if (passwordLabel) {
+      const fields = formRef.current.elements;
+      fields.password.value = fields.confirmation.value = "";
+    }
+    close();
+  }
+
+  function generate() {
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    const fields = formRef.current.elements;
+    fields.password.value = fields.confirmation.value = btoa(
+      String.fromCharCode(...bytes),
+    );
+    setGenerated(true);
+    setError("");
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (pending.current) return;
+    const fields = event.currentTarget.elements;
+    const password = fields.password?.value;
+    if (passwordLabel) {
+      // FastAPI counts Unicode code points, not UTF-16 code units.
+      const length = Array.from(password).length;
+      if (length < 12 || length > 256)
+        return setError("Use 12 to 256 characters.");
+      if (password !== fields.confirmation.value)
+        return setError("Passwords do not match.");
+    }
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    let saved;
+    try {
+      saved = await save(
+        (db) => change(db, password),
+        message,
+        (err) => setError(accountError(err)),
+      );
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+    if (saved && formRef.current) dismiss();
+  }
+
+  return (
+    <Modal title={title} close={dismiss}>
+      <form
+        ref={formRef}
+        className="stack"
+        onSubmit={submit}
+        aria-busy={busy}
+        onInput={(e) => {
+          setError("");
+          if (e.target.name === "password" || e.target.name === "confirmation")
+            setGenerated(false);
+        }}
+      >
+        <fieldset className="stack accountFields" disabled={busy}>
+          {children}
+          {passwordLabel && (
+            <>
+              <PasswordField name="password" label={passwordLabel} />
+              <div className="actions wrap">
+                <small className="muted" id="password-rules">
+                  Use 12 to 256 characters.
+                </small>
+                <button type="button" className="sm" onClick={generate}>
+                  <RefreshCw size={13} />
+                  Generate password
+                </button>
+              </div>
+              <PasswordField name="confirmation" label="Confirm password" />
+              {generated && (
+                <small role="status" className="muted">
+                  Both fields filled. Use Show to view the password before
+                  saving. You cannot retrieve it later.
+                </small>
+              )}
+            </>
+          )}
+        </fieldset>
+        <ErrorBanner message={error} />
+        <div className="actions end">
+          <button type="button" disabled={busy} onClick={dismiss}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className="primary">
+            {busy ? "Saving..." : action}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ChangePasswordModal({ person, close }) {
+  return (
+    <AccountForm
+      title="Change Password"
+      close={close}
+      passwordLabel="New password"
+      action="Save"
+      message="Password changed. All previous sessions ended."
+      change={(db, password) => changePassword(db, person.id, password)}
+    >
+      <div className="accountIdentity">
+        <strong>{person.name}</strong>{" "}
+        <span className="muted">({person.id})</span>
+        <div className="muted">{person.email}</div>
+      </div>
+      <div className="alertBanner">
+        Saving will sign this telecaller out on all devices and invalidate
+        existing password reset links.
+      </div>
+    </AccountForm>
+  );
+}
+
+function TelecallerFormModal({ initial, close }) {
   const isEdit = Boolean(initial);
   const [form, setForm] = useState({
     id: initial?.id || "",
@@ -56,82 +241,76 @@ function TelecallerFormModal({ initial, close }) {
   });
 
   return (
-    <Modal
+    <AccountForm
       title={isEdit ? `Edit ${initial.name}` : "Create telecaller account"}
       close={close}
+      passwordLabel={isEdit ? null : "Initial password"}
+      action={isEdit ? "Save changes" : "Create account"}
+      message={isEdit ? "Telecaller updated" : "Telecaller account created"}
+      change={(db, password) =>
+        isEdit
+          ? updateTelecaller(db, initial.id, form)
+          : createTelecaller(db, { ...form, password })
+      }
     >
-      <form
-        className="stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const ok = await save(
-            (d) =>
-              isEdit
-                ? updateTelecaller(d, initial.id, form)
-                : createTelecaller(d, form),
-            isEdit ? "Telecaller updated" : "Telecaller account created",
-          );
-          if (ok) close();
-        }}
-      >
-        {!isEdit && (
-          <label>
-            Employee ID (optional — auto-assigned if blank)
-            <input
-              value={form.id}
-              onChange={(e) => setForm({ ...form, id: e.target.value })}
-              placeholder="e.g., TC-109"
-            />
-          </label>
+      {!isEdit && (
+        <label>
+          Employee ID (optional — auto-assigned if blank)
+          <input
+            value={form.id}
+            onChange={(e) => setForm({ ...form, id: e.target.value })}
+            pattern="[a-zA-Z0-9_\x2D]{1,80}"
+            title="Use up to 80 letters, numbers, underscores or hyphens"
+            placeholder="Employee ID"
+          />
+        </label>
+      )}
+      <label>
+        Full name *
+        <input
+          required
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          placeholder="Full name"
+        />
+      </label>
+      <label>
+        Phone number *
+        <input
+          required
+          value={form.phone}
+          onChange={(e) => setForm({ ...form, phone: e.target.value })}
+          placeholder="10-digit mobile number"
+        />
+      </label>
+      <label>
+        Email address *
+        <input
+          required
+          type="email"
+          value={form.email}
+          onChange={(e) => setForm({ ...form, email: e.target.value })}
+          placeholder="Work email"
+        />
+      </label>
+      {isEdit &&
+        form.email.trim().toLowerCase() !== initial.email.toLowerCase() && (
+          <div className="alertBanner">
+            Changing the email clears the current password and signs this
+            telecaller out. Set a new password after saving.
+          </div>
         )}
-        <label>
-          Full name *
+      {!isEdit && (
+        <label className="check">
           <input
-            required
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="e.g., Riya Deshmukh"
+            type="checkbox"
+            checked={form.active}
+            onChange={(e) => setForm({ ...form, active: e.target.checked })}
           />
+          Account active immediately
         </label>
-        <label>
-          Phone number *
-          <input
-            required
-            value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })}
-            placeholder="10-digit mobile number"
-          />
-        </label>
-        <label>
-          Email address *
-          <input
-            required
-            type="email"
-            value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-            placeholder="name@example.com"
-          />
-        </label>
-        {!isEdit && (
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={form.active}
-              onChange={(e) => setForm({ ...form, active: e.target.checked })}
-            />
-            Account active immediately
-          </label>
-        )}
-        <div className="actions end">
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" className="primary">
-            {isEdit ? "Save changes" : "Create account"}
-          </button>
-        </div>
-      </form>
-    </Modal>
+      )}
+    </AccountForm>
   );
 }
 
@@ -266,65 +445,6 @@ function ToggleStatusModal({ person, close }) {
           </button>
         </div>
       </form>
-    </Modal>
-  );
-}
-
-function ResetPasswordModal({ person, close }) {
-  const { save } = useCRM();
-  const [receipt, setReceipt] = useState(null);
-
-  return (
-    <Modal title={`Password reset · ${person.name}`} close={close}>
-      <div className="stack">
-        {!receipt ? (
-          <>
-            <p className="muted" style={{ margin: 0 }}>
-              Initiate a password reset link for <strong>{person.email}</strong>{" "}
-              ({person.id}). Email dispatch is simulated on the frontend and
-              logged in Activity Logs.
-            </p>
-            <div className="actions end">
-              <button type="button" onClick={close}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={async () => {
-                  const res = await save(
-                    (d) => requestPasswordReset(d, person.id),
-                    "Password reset initiated",
-                  );
-                  if (res?.result) setReceipt(res.result);
-                }}
-              >
-                <KeyRound size={14} />
-                Generate reset workflow
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="alertBanner success">
-              Reset request logged for {receipt.email}.
-            </div>
-            <Info
-              items={{
-                "Employee ID": receipt.employeeId,
-                Email: receipt.email,
-                "Simulated reset token": <code>{receipt.simulatedToken}</code>,
-                Timestamp: stamp(receipt.requestedAt),
-              }}
-            />
-            <div className="actions end">
-              <button type="button" className="primary" onClick={close}>
-                Done
-              </button>
-            </div>
-          </>
-        )}
-      </div>
     </Modal>
   );
 }
@@ -513,8 +633,9 @@ export function Team() {
                   <button
                     type="button"
                     className="sm"
-                    title="Reset password"
-                    onClick={() => setModal({ type: "reset", person: p })}
+                    title="Change Password"
+                    aria-label="Change Password"
+                    onClick={() => setModal({ type: "password", person: p })}
                   >
                     <KeyRound size={12} />
                   </button>
@@ -552,8 +673,8 @@ export function Team() {
       {modal?.type === "toggle" && (
         <ToggleStatusModal person={modal.person} close={() => setModal(null)} />
       )}
-      {modal?.type === "reset" && (
-        <ResetPasswordModal
+      {modal?.type === "password" && (
+        <ChangePasswordModal
           person={modal.person}
           close={() => setModal(null)}
         />
@@ -626,9 +747,9 @@ export function TelecallerProfile({ id }) {
           <Users size={14} />
           Reassign leads
         </button>
-        <button type="button" onClick={() => setModal("reset")}>
+        <button type="button" onClick={() => setModal("password")}>
           <KeyRound size={14} />
-          Password reset
+          Change Password
         </button>
         <button
           type="button"
@@ -831,8 +952,12 @@ export function TelecallerProfile({ id }) {
       {modal === "toggle" && (
         <ToggleStatusModal person={perfRow} close={() => setModal(null)} />
       )}
-      {modal === "reset" && (
-        <ResetPasswordModal person={perfRow} close={() => setModal(null)} />
+      {modal === "password" && (
+        <ChangePasswordModal
+          key={perfRow.id}
+          person={perfRow}
+          close={() => setModal(null)}
+        />
       )}
     </>
   );

@@ -22,8 +22,8 @@ import {
   updateTelecaller,
   validEmail,
   validPhone,
-} from '../src/model.js'
-import { seed } from '../src/seed.js'
+} from './localModel.js'
+import { seed } from './fixture.js'
 import { validate } from '../src/files.js'
 
 test('seed initializes deterministic CRM dataset', () => {
@@ -102,11 +102,11 @@ test('updateLeadDetails, bulkUpdateStatus, submitUpdate, and follow-ups flow cle
     outcome: 'Spoke to customer',
     response: 'Asked for proposal',
     remarks: 'Send revised quote tomorrow',
-    status: 'Follow-up required',
+    status: 'Follow-up Required',
     due: future,
     complete: false,
   })
-  assert.equal(lead.status, 'Follow-up required')
+  assert.equal(lead.status, 'Follow-up Required')
   assert.equal(lead.remarks, 'Send revised quote tomorrow')
 
   const followUps = collectFollowUps(db, { owner: 'TC-101' })

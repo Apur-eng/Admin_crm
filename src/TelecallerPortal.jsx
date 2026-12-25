@@ -1,3 +1,4 @@
+import { submitUpdate, completeFollowUp } from "./api";
 import React, { useMemo, useState } from "react";
 import { CheckCircle2, PhoneCall } from "lucide-react";
 import {
@@ -17,7 +18,6 @@ import {
 import {
   bucket,
   collectFollowUps,
-  completeFollowUp,
   day,
   fmt,
   getStatusNames,
@@ -27,7 +27,6 @@ import {
   queryEvents,
   stamp,
   stats,
-  submitUpdate,
 } from "./model";
 
 function TelecallerCallModal({ lead, close }) {
@@ -132,7 +131,7 @@ function TelecallerCallModal({ lead, close }) {
           {(!open || complete) &&
             ![
               "Converted",
-              "Not interested",
+              "Not Interested",
               "Closed",
               "Invalid Number",
             ].includes(status) && (
@@ -142,7 +141,7 @@ function TelecallerCallModal({ lead, close }) {
                   name="due"
                   type="datetime-local"
                   min={day(Date.now()) + "T00:00"}
-                  required={status === "Follow-up required"}
+                  required={status === "Follow-up Required"}
                 />
               </label>
             )}

@@ -4,7 +4,7 @@ import {
   log,
   statusPresets,
   statuses,
-} from "./model.js";
+} from "./localModel.js";
 
 const names = [
   "Aanya",

@@ -21,8 +21,9 @@ import {
   url,
   useCRM,
 } from "./ui";
-import { buildSampleCsv, fields, parse, validate } from "./files";
-import { fmt, importRows, stamp } from "./model";
+import { buildTemplateCsv, fields, parse, validate } from "./files";
+import { importRows } from "./api";
+import { fmt, stamp } from "./model";
 
 const STEPS = [
   "Upload",
@@ -139,12 +140,12 @@ export function Import() {
     setSource({ ...source, data: nextData });
   }
 
-  function downloadSample() {
-    const csv = buildSampleCsv();
+  function downloadTemplate() {
+    const csv = buildTemplateCsv();
     const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "relay-sample-leads.csv";
+    a.download = "relay-leads-template.csv";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -174,9 +175,9 @@ export function Import() {
         title="Import Leads"
         subtitle="6-step validated import workflow for Excel (.xlsx/.xls), CSV, and PDF files"
       >
-        <button type="button" onClick={downloadSample}>
+        <button type="button" onClick={downloadTemplate}>
           <Download size={14} />
-          Download sample CSV
+          Download CSV template
         </button>
       </Head>
 
@@ -253,7 +254,7 @@ export function Import() {
                 </span>
                 {source.pdf && (
                   <span className="badge" style={{ "--tone": "#b45309" }}>
-                    Simulated PDF Extraction
+                    PDF
                   </span>
                 )}
                 <div className="actions" style={{ marginLeft: "auto" }}>
@@ -279,9 +280,8 @@ export function Import() {
 
             <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
               Include a header row with customer name and primary phone columns
-              on the first sheet. PDF text/table parsing is simulated in the
-              frontend prototype; backend OCR/extraction is documented in API
-              requirements.
+              on the first sheet. PDFs must contain selectable text in spaced
+              columns.
             </p>
           </div>
         )}
@@ -296,7 +296,7 @@ export function Import() {
             </span>
             {source.pdf && (
               <span className="badge" style={{ "--tone": "#b45309" }}>
-                Simulated PDF Extraction
+                PDF
               </span>
             )}
             <button
@@ -808,10 +808,14 @@ export function Import() {
                   setStep(step + 1);
                   return;
                 }
+                setBusy(true);
                 const saved = await save(
                   (d) =>
                     importRows(d, {
-                      ...check,
+                      rows: check.rows,
+                      invalid: check.invalid,
+                      duplicates: check.duplicates,
+                      excluded: check.excluded,
                       file: source.file,
                       pdf: source.pdf,
                       campaign: campaign === "new" ? "" : campaign,
@@ -828,6 +832,7 @@ export function Import() {
                     }),
                   "Lead import completed",
                 );
+                setBusy(false);
                 if (saved) {
                   setResult(saved.result);
                   setStep(5);
@@ -863,7 +868,7 @@ export function Import() {
                     {r.batchName || r.file}
                   </button>
                   <div className="muted" style={{ fontSize: 11.5 }}>
-                    {r.file} {r.pdf ? "(simulated PDF)" : ""}
+                    {r.file} {r.pdf ? "(PDF)" : ""}
                   </div>
                 </div>
               ),
@@ -922,8 +927,7 @@ export function Import() {
               items={{
                 "Batch ID": batchModal.id || "—",
                 "Batch name": batchModal.batchName || "—",
-                Filename:
-                  batchModal.file + (batchModal.pdf ? " (simulated PDF)" : ""),
+                Filename: batchModal.file + (batchModal.pdf ? " (PDF)" : ""),
                 "Source label": batchModal.sourceLabel || "—",
                 "Imported by": batchModal.user,
                 Timestamp: stamp(batchModal.time),

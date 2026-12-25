@@ -1,24 +1,18 @@
-# Relay CRM — Admin & Telecaller Portal
+# Nexity CRM administrator portal
 
-Enterprise single-company CRM frontend built with React 19 and Vite 8.
-
-## Quick Start
-
-```bash
-npm install
-npm run dev
-```
-
-Open the local URL printed by Vite and use the **Login** screen to sign in as:
-- **Administrator**: `Aditya Kapoor` (`admin@example.com`)
-- **Telecaller**: Any active telecaller account (`TC-101`..`TC-107`, e.g., `Priya Sharma` / `priya@example.com`)
+Use Node 24 and npm ci. Production builds use the public API URL in .env.production. Override VITE_API_BASE_URL for an alternate environment with allowed portal origins. Serve dist with SPA fallback. Sign in at /login. Only administrators can use this frontend. The HTTP adapter reads the shared FastAPI workspace and never uses IndexedDB. SMTP is optional. Use the backend bootstrap command for initial credentials.
 
 ## Verification
 
 ```bash
 npm test       # Domain & validation unit tests
 npm run build  # Production build verification
+npm run e2e    # Chrome with intercepted API requests
 ```
+
+## Password verification
+
+Run `python tests/password_qa.py` from this directory on Windows with Python 3.13, the backend requirements, PostgreSQL 18, Chrome and both frontends' npm dependencies installed. Set POSTGRES_BIN, BACKEND_ROOT and AGENT_ROOT if the defaults differ. This test starts a disposable PostgreSQL cluster and the real API and portals on loopback ports 18420 through 18423. It creates only temporary accounts, runs without SMTP, and never reads production data. The regular Playwright suite uses intercepted API responses separately.
 
 ## Documentation
 

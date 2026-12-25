@@ -1,20 +1,15 @@
+import { createCampaign, toggleCampaign, updateSettings } from "./api";
 import React, { useState } from "react";
-import { Download, Plus, RotateCcw, Save } from "lucide-react";
+import { Download, Plus, Save } from "lucide-react";
 import { Badge, Head, Panel, useCRM } from "./ui";
-import {
-  createCampaign,
-  fmt,
-  getStatusConfigs,
-  toggleCampaign,
-  updateSettings,
-} from "./model";
+import { fmt, getStatusConfigs } from "./model";
 
 export function Settings() {
-  const { db, save, resetDemo } = useCRM();
+  const { db, save } = useCRM();
   const statusConfigs = getStatusConfigs(db, true);
 
   const [companyName, setCompanyName] = useState(
-    db.settings?.companyName || "Relay Financial CRM",
+    db.settings?.companyName || "Relay CRM",
   );
   const [countryCode, setCountryCode] = useState(
     db.settings?.defaultCountryCode || "+91",
@@ -269,34 +264,11 @@ export function Settings() {
             </form>
           </Panel>
 
-          <Panel title="Local state & demo utilities">
-            <div className="pad stack">
-              <p className="muted" style={{ margin: 0 }}>
-                Frontend persistence currently uses browser IndexedDB (
-                <code>relay-v1</code>, schema version{" "}
-                <strong>{db.version}</strong>) shared between the Administrator
-                and Telecaller views.
-              </p>
-              <div className="actions wrap">
-                <button type="button" onClick={exportSnapshot}>
-                  <Download size={14} /> Export JSON snapshot
-                </button>
-                <button
-                  type="button"
-                  className="danger"
-                  onClick={() => {
-                    if (
-                      confirm(
-                        "Reset all local CRM changes back to the initial 1,292-lead demo dataset?",
-                      )
-                    ) {
-                      resetDemo();
-                    }
-                  }}
-                >
-                  <RotateCcw size={14} /> Reset demo data
-                </button>
-              </div>
+          <Panel title="Workspace export">
+            <div className="pad">
+              <button type="button" onClick={exportSnapshot}>
+                <Download size={14} /> Export JSON snapshot
+              </button>
             </div>
           </Panel>
         </div>

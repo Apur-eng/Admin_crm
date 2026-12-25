@@ -6,7 +6,6 @@ export interface AuthSession {
   email: string;
   role: UserRole;
   loginAt: number;
-  token: string;
 }
 
 export interface LeadStatusConfig {

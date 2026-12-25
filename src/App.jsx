@@ -12,19 +12,17 @@ import {
   PanelLeftOpen,
   Settings as SettingsIcon,
   Upload,
-  UserCheck,
   UserCog,
   UserPlus,
   Users,
 } from "lucide-react";
-import { api, getStoredSession, storeSession } from "./api";
+import { api } from "./api";
 import {
   Avatar,
   Breadcrumbs,
   Context,
   ErrorBanner,
   LoadingState,
-  Modal,
   url,
 } from "./ui";
 import { fmt, stats } from "./model";
@@ -37,7 +35,6 @@ import { FollowUps } from "./FollowUps";
 import { Reports } from "./Reports";
 import { ActivityLogs } from "./ActivityLogs";
 import { Settings } from "./Settings";
-import { TelecallerPortal } from "./TelecallerPortal";
 
 function parseHash() {
   const raw = (location.hash || "").replace(/^#\/?/, "");
@@ -51,7 +48,7 @@ export function App() {
   const [db, setDb] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [session, setSession] = useState(() => getStoredSession());
+  const session = db?.session;
   const [route, setRoute] = useState(() => parseHash());
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -62,8 +59,8 @@ export function App() {
   });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [switchModal, setSwitchModal] = useState(false);
   const [toast, setToast] = useState("");
+  const [sessionError, setSessionError] = useState("");
   const [actionError, setActionError] = useState("");
   const profileRef = useRef(null);
 
@@ -74,7 +71,9 @@ export function App() {
       const loaded = await api.load();
       setDb(loaded);
     } catch (e) {
-      setLoadError(e.message || "Failed to load CRM database.");
+      setDb(null);
+      if (![401, 403].includes(e.status))
+        setLoadError(e.message || "Failed to load CRM database.");
     } finally {
       setLoading(false);
     }
@@ -111,12 +110,31 @@ export function App() {
   }, [toast]);
 
   useEffect(() => {
-    if (!session) return;
-    if (!route.segments.length) {
-      location.hash =
-        session.role === "telecaller" ? "#/telecaller" : "#/overview";
+    if (session?.role !== "admin") return;
+    if (!route.path || route.path === "login") location.hash = "#/overview";
+    let active = true;
+    async function verify() {
+      if (document.hidden) return;
+      try {
+        const current = await api.auth.me();
+        if (
+          active &&
+          (current.role !== "admin" || current.userId !== session.userId)
+        )
+          setDb(null);
+      } catch (err) {
+        if (active && [401, 403].includes(err.status))
+          expireSession(err.status);
+      }
     }
-  }, [session, route.segments.length]);
+    const timer = setInterval(verify, 60000);
+    window.addEventListener("focus", verify);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", verify);
+    };
+  }, [session, route.path]);
 
   const toggleCollapse = () => {
     const next = !collapsed;
@@ -128,24 +146,41 @@ export function App() {
     }
   };
 
-  async function save(change, message = "") {
+  function expireSession(status) {
+    setSessionError(
+      status === 403
+        ? "Administrator access is required. Sign in with an authorized account."
+        : "Your administrator session expired. Sign in again.",
+    );
+    setDb(null);
+  }
+
+  async function save(change, message = "", onError) {
     if (!db) return null;
     setActionError("");
     try {
-      const res = await api.save(db.version, change);
-      setDb(res.db);
-      if (message) setToast(message);
-      return res;
+      const result = await change(db);
+      try {
+        const fresh = await api.load();
+        setDb(fresh);
+        if (message) setToast(message);
+      } catch (e) {
+        setDb(null);
+        if ([401, 403].includes(e.status)) {
+          setSessionError(
+            "Changes saved. Sign in again to refresh your workspace.",
+          );
+        } else {
+          setLoadError("Saved successfully. Reload to see the latest data.");
+        }
+      }
+      return { result };
     } catch (e) {
-      setActionError(e.message || "Unable to save changes.");
+      if ([401, 403].includes(e.status)) expireSession(e.status);
+      else if (onError) onError(e);
+      else setActionError(e.message || "Unable to save changes.");
       return null;
     }
-  }
-
-  async function resetDemo() {
-    const fresh = await api.resetDemoData();
-    setDb(fresh);
-    setToast("Demo database restored to initial 1,292 leads");
   }
 
   const people = useMemo(
@@ -170,17 +205,16 @@ export function App() {
       params: route.params,
       session,
       save,
-      resetDemo,
       notify: setToast,
     }),
     [db, people, campaigns, byLead, route.params, session],
   );
 
   if (loading) {
-    return <LoadingState label="Initializing Relay CRM workspace…" />;
+    return <LoadingState label="Initializing Nexity CRM workspace…" />;
   }
 
-  if (loadError || !db) {
+  if (loadError) {
     return (
       <div className="pageContent" style={{ maxWidth: 520, marginTop: 48 }}>
         <ErrorBanner
@@ -191,106 +225,95 @@ export function App() {
     );
   }
 
-  const handleLogin = async (newSession) => {
-    setSession(newSession);
-    location.hash =
-      newSession.role === "telecaller" ? "#/telecaller" : "#/overview";
-    await reload();
-  };
-
-  const switchAccount = async (loginArgs, targetHash) => {
-    const nextSession = await api.auth.login(loginArgs);
-    setSession(nextSession);
-    setSwitchModal(false);
+  const handleLogin = async () => {
+    setSessionError("");
     setActionError("");
-    location.hash = targetHash;
+    location.hash = "#/overview";
     await reload();
   };
 
   const handleLogout = async () => {
-    await api.auth.logout();
-    setSession(null);
+    try {
+      await api.auth.logout();
+    } catch (e) {
+      if (e.status !== 401) {
+        setActionError(e.message);
+        return;
+      }
+    }
+    setDb(null);
+    setActionError("");
     setProfileOpen(false);
     location.hash = "#/login";
   };
 
   if (!session) {
-    return <Login db={db} onLogin={handleLogin} />;
+    return <Login onLogin={handleLogin} initialError={sessionError} />;
   }
+
+  if (session.role !== "admin")
+    return <Forbidden session={session} onSignOut={handleLogout} />;
 
   const s = stats(db.leads, db);
   const [section, detailId] = route.segments;
 
-  const navItems =
-    session.role === "admin"
-      ? [
-          {
-            id: "overview",
-            label: "Overview",
-            icon: LayoutDashboard,
-            href: url("overview"),
-          },
-          { id: "leads", label: "All Leads", icon: Users, href: url("leads") },
-          {
-            id: "import",
-            label: "Import Leads",
-            icon: Upload,
-            href: url("import"),
-          },
-          {
-            id: "assignment",
-            label: "Lead Assignment",
-            icon: UserPlus,
-            href: url("assignment"),
-            badge: s.unassigned > 0 ? fmt(s.unassigned) : "",
-          },
-          {
-            id: "team",
-            label: "Telecaller Management",
-            icon: UserCog,
-            href: url("team"),
-          },
-          {
-            id: "follow-ups",
-            label: "Follow-ups",
-            icon: CalendarClock,
-            href: url("follow-ups"),
-            badge: s.overdue > 0 ? fmt(s.overdue) : "",
-            badgeWarn: s.overdue > 0,
-          },
-          {
-            id: "reports",
-            label: "Reports & Analytics",
-            icon: BarChart3,
-            href: url("reports"),
-          },
-          {
-            id: "activity",
-            label: "Activity Logs",
-            icon: Activity,
-            href: url("activity"),
-          },
-          {
-            id: "settings",
-            label: "Settings",
-            icon: SettingsIcon,
-            href: url("settings"),
-          },
-        ]
-      : [
-          {
-            id: "telecaller",
-            label: "My Leads & Calls",
-            icon: UserCheck,
-            href: url("telecaller"),
-          },
-        ];
+  const navItems = [
+    {
+      id: "overview",
+      label: "Overview",
+      icon: LayoutDashboard,
+      href: url("overview"),
+    },
+    { id: "leads", label: "All Leads", icon: Users, href: url("leads") },
+    {
+      id: "import",
+      label: "Import Leads",
+      icon: Upload,
+      href: url("import"),
+    },
+    {
+      id: "assignment",
+      label: "Lead Assignment",
+      icon: UserPlus,
+      href: url("assignment"),
+      badge: s.unassigned > 0 ? fmt(s.unassigned) : "",
+    },
+    {
+      id: "team",
+      label: "Telecaller Management",
+      icon: UserCog,
+      href: url("team"),
+    },
+    {
+      id: "follow-ups",
+      label: "Follow-ups",
+      icon: CalendarClock,
+      href: url("follow-ups"),
+      badge: s.overdue > 0 ? fmt(s.overdue) : "",
+      badgeWarn: s.overdue > 0,
+    },
+    {
+      id: "reports",
+      label: "Reports & Analytics",
+      icon: BarChart3,
+      href: url("reports"),
+    },
+    {
+      id: "activity",
+      label: "Activity Logs",
+      icon: Activity,
+      href: url("activity"),
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: SettingsIcon,
+      href: url("settings"),
+    },
+  ];
 
   const breadcrumbs = (() => {
-    if (session.role === "telecaller") {
-      return [{ label: "Relay CRM" }, { label: "Telecaller Workspace" }];
-    }
-    const base = [{ label: "Relay CRM", href: url("overview") }];
+    const base = [{ label: "Nexity CRM", href: url("overview") }];
     const labels = {
       overview: "Overview",
       leads: "All Leads",
@@ -308,7 +331,7 @@ export function App() {
       base.push({ label: "All Leads", href: url("leads") });
       base.push({
         label: byLead[detailId]
-          ? `${detailId} · ${byLead[detailId].name}`
+          ? `${detailId} Â· ${byLead[detailId].name}`
           : detailId,
       });
     } else if (detailId && page === "team") {
@@ -325,28 +348,6 @@ export function App() {
   })();
 
   function renderRoute() {
-    if (session.role === "telecaller") {
-      if (!section || section === "telecaller") {
-        return <TelecallerPortal />;
-      }
-      return (
-        <Forbidden
-          session={session}
-          onSignOut={handleLogout}
-          onSwitchAdmin={() =>
-            switchAccount(
-              {
-                identifier: db.admin.email,
-                password: "demo-password",
-                role: "admin",
-              },
-              "#/overview",
-            )
-          }
-        />
-      );
-    }
-
     switch (section) {
       case undefined:
       case "":
@@ -370,29 +371,6 @@ export function App() {
         return <ActivityLogs />;
       case "settings":
         return <Settings />;
-      case "telecaller":
-        return (
-          <div className="panel pad stack">
-            <h2 style={{ margin: 0 }}>Telecaller Workspace Preview</h2>
-            <p className="muted" style={{ margin: 0 }}>
-              You are currently signed in as Administrator ({session.name}).
-              Switch to an active telecaller account to operate the telecaller
-              portal.
-            </p>
-            <div className="actions">
-              <button
-                type="button"
-                className="primary"
-                onClick={() => setSwitchModal(true)}
-              >
-                Switch to Telecaller Account
-              </button>
-              <a className="btn" href={url("overview")}>
-                Return to Overview
-              </a>
-            </div>
-          </div>
-        );
       default:
         return <Dashboard />;
     }
@@ -411,18 +389,11 @@ export function App() {
 
         <aside className="sidebar" aria-label="Primary navigation">
           <div className="brandBar">
-            <a
-              className="brandLogo"
-              href={url(session.role === "admin" ? "overview" : "telecaller")}
-            >
+            <a className="brandLogo" href={url("overview")}>
               <img src="/relay.svg" alt="" />
               <span className="brandMeta">
-                <span>Relay CRM</span>
-                <small>
-                  {session.role === "admin"
-                    ? "Admin Portal"
-                    : "Telecaller Desk"}
-                </small>
+                <span>Nexity CRM</span>
+                <small>Admin Portal</small>
               </span>
             </a>
             <button
@@ -441,15 +412,11 @@ export function App() {
           </div>
 
           <nav className="sidebarNav">
-            {session.role === "admin" && (
-              <div className="navGroupLabel">Operations</div>
-            )}
+            <div className="navGroupLabel">Operations</div>
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive =
-                (section ||
-                  (session.role === "admin" ? "overview" : "telecaller")) ===
-                  item.id ||
+                (section || "overview") === item.id ||
                 (item.id === "leads" && section === "campaigns");
               return (
                 <a
@@ -487,7 +454,7 @@ export function App() {
                 {session.name}
               </div>
               <div className="muted" style={{ fontSize: 11 }}>
-                {session.role === "admin" ? "Administrator" : session.userId}
+                Administrator
               </div>
             </div>
           </div>
@@ -508,9 +475,7 @@ export function App() {
             </div>
 
             <div className="topbarRight" ref={profileRef}>
-              <span className="roleChip">
-                {session.role === "admin" ? "Admin" : "Telecaller"}
-              </span>
+              <span className="roleChip">Admin</span>
               <button
                 type="button"
                 className="profileTrigger"
@@ -529,31 +494,15 @@ export function App() {
                 <div className="profileMenu" role="menu">
                   <div className="profileMenuHeader">
                     <strong>{session.name}</strong>
-                    <small>
-                      {session.role === "admin"
-                        ? "Administrator"
-                        : `Telecaller · ${session.userId}`}
-                    </small>
+                    <small>Administrator</small>
                   </div>
-                  {session.role === "admin" && (
-                    <a
-                      href={url("settings")}
-                      role="menuitem"
-                      onClick={() => setProfileOpen(false)}
-                    >
-                      <SettingsIcon size={14} /> Workspace Settings
-                    </a>
-                  )}
-                  <button
-                    type="button"
+                  <a
+                    href={url("settings")}
                     role="menuitem"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      setSwitchModal(true);
-                    }}
+                    onClick={() => setProfileOpen(false)}
                   >
-                    <UserCheck size={14} /> Switch Role / Account
-                  </button>
+                    <SettingsIcon size={14} /> Workspace Settings
+                  </a>
                   <button type="button" role="menuitem" onClick={handleLogout}>
                     <LogOut size={14} /> Sign out
                   </button>
@@ -568,61 +517,6 @@ export function App() {
           </main>
         </div>
       </div>
-
-      {switchModal && (
-        <Modal
-          title="Switch user account (Demo)"
-          close={() => setSwitchModal(false)}
-        >
-          <div className="stack">
-            <p className="muted" style={{ margin: 0 }}>
-              Switch between Administrator and active Telecaller accounts to
-              verify shared data updates and role-based route protection.
-            </p>
-            <button
-              type="button"
-              className="primary"
-              onClick={() =>
-                switchAccount(
-                  {
-                    identifier: db.admin.email,
-                    password: "demo-password",
-                    role: "admin",
-                  },
-                  "#/overview",
-                )
-              }
-            >
-              Sign in as Admin: {db.admin.name}
-            </button>
-            <div className="stack" style={{ gap: 6 }}>
-              <strong style={{ fontSize: 12.5 }}>Active Telecallers</strong>
-              {db.staff
-                .filter((p) => p.active)
-                .map((p) => (
-                  <button
-                    type="button"
-                    key={p.id}
-                    style={{ justifyContent: "space-between" }}
-                    onClick={() =>
-                      switchAccount(
-                        {
-                          identifier: p.id,
-                          password: "demo-password",
-                          role: "telecaller",
-                        },
-                        "#/telecaller",
-                      )
-                    }
-                  >
-                    <span>{p.name}</span>
-                    <span className="mono muted">{p.id}</span>
-                  </button>
-                ))}
-            </div>
-          </div>
-        </Modal>
-      )}
 
       {toast && (
         <div className="toast" role="status" aria-live="polite">

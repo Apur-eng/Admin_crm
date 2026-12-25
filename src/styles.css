@@ -1268,6 +1268,23 @@ dialog {
   background: var(--surface);
   color: var(--ink);
 }
+.accountFields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.accountIdentity {
+  overflow-wrap: anywhere;
+}
+.credentialField .actions {
+  margin-top: 5px;
+  flex-wrap: nowrap;
+}
+.credentialField input {
+  flex: 1;
+  min-width: 0;
+}
 dialog.wide {
   width: min(760px, calc(100vw - 24px));
 }
@@ -1393,14 +1410,6 @@ dialog > header h2 {
   font-size: 18px;
   font-weight: 650;
 }
-.demoBox {
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 /* Mobile Responsive */
 .mobileMenuBtn {
   display: none;

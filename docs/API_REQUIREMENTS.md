@@ -104,7 +104,7 @@ Server-side filtered, sorted, paginated lead list.
 
 - `GET /api/telecallers` — Returns all telecaller accounts enriched with aggregated counts (`total`, `contacted`, `pending`, `converted`, `overdue`, `dueToday`, `calls`, `today`, `last`). Supports `?q=` and `?active=0|1`.
 - `GET /api/telecallers/:id` — Returns profile details, KPIs, and daily/weekly submitted call metrics.
-- `POST /api/telecallers` — Body: `{ id?, name, phone, email, active }` -> `201 Telecaller`. Logs `Telecaller created`.
+- `POST /api/telecallers` — Body: `{ id?, name, phone, email, active, password }` -> `201 Telecaller`. Logs `Telecaller created`.
 - `PATCH /api/telecallers/:id` — Body: `{ name?, phone?, email? }` -> `200 Telecaller`. Logs `Telecaller updated`.
 - `PATCH /api/telecallers/:id/status` — Body: `{ active: boolean, reassignTo?: string }` -> Activates/deactivates account, optionally reassigns pending leads in the same transaction, logs `Telecaller activated` / `Telecaller deactivated`.
 - `POST /api/telecallers/:id/reset-password` — Generates time-limited password reset token, dispatches email, logs `Password reset initiated`.
@@ -125,3 +125,7 @@ Server-side filtered, sorted, paginated lead list.
 - `GET /api/activity-logs` (Admin Only) — Query: `{ q?, type?, employee?, lead?, from?, to?, page?, pageSize? }` -> Returns paginated `ActivityEvent` records newest-first.
 - `GET /api/settings` & `PATCH /api/settings` (Admin Only) — Reads/updates `CrmSettings` (`companyName`, `defaultCountryCode`, `duplicateHandling`, `statuses`, `leadSources`).
 - `POST /api/campaigns` & `PATCH /api/campaigns/:id` (Admin Only) — Creates or toggles `active` state on campaigns/sources.
+
+## Direct telecaller passwords
+
+The admin portal requires a password on POST /api/telecallers. The API retains legacy email provisioning only when the password key is absent. PATCH /api/telecallers/{id}/password accepts only the new password as {"password":"example-only"} and returns 200 {"ok":true}. Both operations require an administrator session and an allowed Origin. Supply a string of 12 to 256 characters. Confirmation stays in the form. Direct assignment uses no email or recovery code. Changes revoke all sessions and outstanding recovery codes without activating disabled accounts. Audit events identify the actor and employee. Missing sessions return 401, forbidden access 403, missing or administrator targets 404 and invalid passwords 422. Agents sign in with email and password via POST /api/session and return to /login on session loss.

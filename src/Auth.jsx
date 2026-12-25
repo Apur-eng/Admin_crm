@@ -1,50 +1,24 @@
 import React, { useState } from "react";
-import {
-  ArrowRight,
-  KeyRound,
-  Lock,
-  ShieldAlert,
-  UserCheck,
-} from "lucide-react";
+import { ArrowRight, KeyRound, Lock, ShieldAlert } from "lucide-react";
 import { api } from "./api";
 import { ErrorBanner, Modal } from "./ui";
 
-export function Login({ db, onLogin }) {
-  const [role, setRole] = useState("admin");
-  const [identifier, setIdentifier] = useState("admin@example.com");
-  const [password, setPassword] = useState("relay-admin-demo");
+export function Login({ onLogin, initialError = "" }) {
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetId, setResetId] = useState("");
   const [resetMsg, setResetMsg] = useState("");
-
-  const activeStaff = (db?.staff || []).filter((s) => s.active);
 
   async function submitLogin(e) {
     e.preventDefault();
     setError("");
     setBusy(true);
     try {
-      const session = await api.auth.login({ identifier, password, role });
-      onLogin(session);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function quickSignIn(targetRole, idValue) {
-    setError("");
-    setBusy(true);
-    try {
-      const session = await api.auth.login({
-        identifier: idValue,
-        password: "demo-password",
-        role: targetRole,
-      });
-      onLogin(session);
+      const session = await api.auth.login({ identifier, password });
+      await onLogin(session);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -67,57 +41,28 @@ export function Login({ db, onLogin }) {
     <div className="authPage">
       <div className="authCard">
         <div className="authHeader">
-          <img src="/relay.svg" alt="Relay CRM" />
+          <img src="/relay.svg" alt="Nexity CRM" />
           <div>
-            <h1>Relay CRM</h1>
-            <span className="muted">
-              Enterprise Lead &amp; Telecaller Operations
-            </span>
+            <h1>Nexity CRM</h1>
+            <span className="muted">Admin Login</span>
           </div>
         </div>
 
+        <a className="link" href="https://crm.nexitytec.cloud/">
+          Change portal
+        </a>
         <ErrorBanner message={error} />
 
         <form className="stack" onSubmit={submitLogin}>
-          <div className="tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={role === "admin"}
-              className={role === "admin" ? "selected" : ""}
-              onClick={() => {
-                setRole("admin");
-                setIdentifier(db?.admin?.email || "admin@example.com");
-              }}
-            >
-              Administrator
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={role === "telecaller"}
-              className={role === "telecaller" ? "selected" : ""}
-              onClick={() => {
-                setRole("telecaller");
-                setIdentifier(activeStaff[0]?.email || "priya@example.com");
-              }}
-            >
-              Telecaller
-            </button>
-          </div>
-
           <label>
             Email or Employee ID
             <input
               type="text"
+              autoComplete="username"
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder={
-                role === "admin"
-                  ? "admin@example.com"
-                  : "TC-101 or priya@example.com"
-              }
+              placeholder="Registered email or employee ID"
             />
           </label>
 
@@ -125,6 +70,7 @@ export function Login({ db, onLogin }) {
             Password
             <input
               type="password"
+              autoComplete="current-password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -133,17 +79,21 @@ export function Login({ db, onLogin }) {
           </label>
 
           <div className="actions" style={{ justifyContent: "space-between" }}>
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                setResetId(identifier);
-                setResetMsg("");
-                setResetOpen(true);
-              }}
-            >
-              <KeyRound size={14} /> Forgot password?
-            </button>
+            {import.meta.env.VITE_SMTP_ENABLED === "true" ? (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  setResetId(identifier);
+                  setResetMsg("");
+                  setResetOpen(true);
+                }}
+              >
+                <KeyRound size={14} /> Forgot password?
+              </button>
+            ) : (
+              <small>Contact your administrator for password help.</small>
+            )}
             <button type="submit" className="primary" disabled={busy}>
               <Lock size={14} />
               {busy ? "Signing in…" : "Sign in"}
@@ -151,46 +101,13 @@ export function Login({ db, onLogin }) {
             </button>
           </div>
         </form>
-
-        <div className="demoBox">
-          <span className="muted" style={{ fontSize: 12 }}>
-            Quick role access (Frontend simulated auth · Backend JWT required in
-            production)
-          </span>
-          <div className="actions wrap">
-            <button
-              type="button"
-              className="sm"
-              disabled={busy}
-              onClick={() =>
-                quickSignIn("admin", db?.admin?.email || "admin@example.com")
-              }
-            >
-              <UserCheck size={13} />
-              Admin: {db?.admin?.name || "Aditya Kapoor"}
-            </button>
-            {activeStaff.slice(0, 2).map((s) => (
-              <button
-                type="button"
-                key={s.id}
-                className="sm"
-                disabled={busy}
-                onClick={() => quickSignIn("telecaller", s.id)}
-              >
-                {s.name} ({s.id})
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
 
       {resetOpen && (
         <Modal title="Request password reset" close={() => setResetOpen(false)}>
           <form className="stack" onSubmit={submitReset}>
             <p className="muted" style={{ margin: 0 }}>
-              Enter your registered email or Employee ID. Reset notifications
-              are logged locally in this demo; production email delivery is
-              handled by the backend service.
+              Enter your registered email or Employee ID.
             </p>
             <label>
               Email or Employee ID
@@ -198,7 +115,7 @@ export function Login({ db, onLogin }) {
                 required
                 value={resetId}
                 onChange={(e) => setResetId(e.target.value)}
-                placeholder="TC-101 or name@example.com"
+                placeholder="Registered email or employee ID"
               />
             </label>
             {resetMsg && <div className="alertBanner success">{resetMsg}</div>}
@@ -217,7 +134,7 @@ export function Login({ db, onLogin }) {
   );
 }
 
-export function Forbidden({ session, onSwitchAdmin, onSignOut }) {
+export function Forbidden({ session, onSignOut }) {
   return (
     <div className="panel pad" style={{ maxWidth: 560, margin: "40px auto" }}>
       <div className="stack">
@@ -232,17 +149,15 @@ export function Forbidden({ session, onSwitchAdmin, onSignOut }) {
           leads assigned to their account.
         </p>
         <div className="actions wrap">
-          <a className="btn primary" href="#/telecaller">
-            Return to Telecaller Workspace
+          <a
+            className="btn primary"
+            href="https://agent.crm.nexitytec.cloud/login"
+          >
+            Agent Login
           </a>
           <button type="button" onClick={onSignOut}>
             Sign out
           </button>
-          {onSwitchAdmin && (
-            <button type="button" className="link" onClick={onSwitchAdmin}>
-              Switch to Administrator account
-            </button>
-          )}
         </div>
       </div>
     </div>

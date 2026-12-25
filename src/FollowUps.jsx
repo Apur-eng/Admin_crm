@@ -1,3 +1,4 @@
+import { completeFollowUp } from "./api";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Calendar,
@@ -21,14 +22,7 @@ import {
   url,
   useCRM,
 } from "./ui";
-import {
-  collectFollowUps,
-  completeFollowUp,
-  day,
-  fmt,
-  stamp,
-  today,
-} from "./model";
+import { collectFollowUps, day, fmt, stamp, today } from "./model";
 
 function buildMonthGrid(year, month) {
   const first = new Date(year, month, 1);
